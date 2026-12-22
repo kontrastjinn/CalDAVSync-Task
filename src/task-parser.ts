@@ -1,7 +1,8 @@
 // Matches: optional indent, "- [x/X/ ]", whitespace, rest of line
 const TASK_REGEX = /^(\s*-\s+\[)([xX ])\]\s+(.+)$/;
 const UID_REGEX = /<!--\s*caldav-uid:([\w-]+)\s*-->/;
-const DUE_DATE_REGEX = /📅\s*(\d{4}-\d{2}-\d{2})/;
+const DUE_FIELD_REGEX = /\[due::\s*(\d{4}-\d{2}-\d{2})\s*\]/;
+const METADATA_REGEX = /\[[^\[\]]+::[^\[\]]*\]/g;
 
 export interface ParsedTask {
   lineIndex: number;
@@ -11,6 +12,7 @@ export interface ParsedTask {
   uid: string | null;
   dueDate: string | null;
   syncTag: string;
+  metadata: string; // trailing content to preserve, e.g. "[due:: 2024-03-15]"
 }
 
 /**
@@ -25,49 +27,36 @@ export function parseTasks(content: string, syncTags: string[]): ParsedTask[] {
     const line = lines[i];
     const match = TASK_REGEX.exec(line);
     if (!match) continue;
-
+    
     const fullTaskText = match[3];
     const syncTag = findMatchingTag(fullTaskText, configuredTags);
     if (!syncTag) continue;
-
+    
     const completed = match[2].toLowerCase() === "x";
-    const uidMatch = UID_REGEX.exec(fullTaskText);
-    const uid = uidMatch ? uidMatch[1] : null;
-    const dueDateMatch = DUE_DATE_REGEX.exec(fullTaskText);
-    const dueDate = dueDateMatch ? dueDateMatch[1] : null;
-
-    // Extract title: remove UID comment, sync tag, due date, and trailing whitespace
+    const uid = UID_REGEX.exec(fullTaskText)?.[1] ?? null;
+    const dueDate = DUE_FIELD_REGEX.exec(fullTaskText)?.[1] ?? null;
+    
+    const metadata = (fullTaskText.match(METADATA_REGEX) ?? [])
+      .filter((m) => !DUE_FIELD_REGEX.test(m))
+      .join(" ");
+    
     let title = fullTaskText
       .replace(UID_REGEX, "")
       .replace(buildTagRegex(syncTag), "")
-      .replace(DUE_DATE_REGEX, "")
+      .replace(METADATA_REGEX, "")
       .trim();
-
-    tasks.push({
-      lineIndex: i,
-      raw: line,
-      completed,
-      title,
-      uid,
-      dueDate,
-      syncTag,
-    });
+    
+    tasks.push({ lineIndex: i, raw: line, completed, title, uid, dueDate, syncTag, metadata });
   }
 
   return tasks;
 }
 
 function findMatchingTag(text: string, syncTags: string[]): string | null {
-  const tags = extractTags(text);
   for (const syncTag of syncTags) {
-    if (tags.has(syncTag)) return syncTag;
+    if (buildTagRegex(syncTag).test(text)) return syncTag;
   }
   return null;
-}
-
-function extractTags(text: string): Set<string> {
-  const matches = text.match(/#[^\s#]+/g) ?? [];
-  return new Set(matches);
 }
 
 function buildTagRegex(tag: string): RegExp {
@@ -85,8 +74,9 @@ function escapeRegExp(value: string): string {
 export function buildLineWithUid(task: ParsedTask, uid: string, syncTag: string): string {
   const marker = task.completed ? "x" : " ";
   const indent = task.raw.match(/^(\s*)/)?.[1] ?? "";
-  const duePart = task.dueDate ? ` 📅 ${task.dueDate}` : "";
-  return `${indent}- [${marker}] ${task.title}${duePart} ${syncTag} <!-- caldav-uid:${uid} -->`;
+  const duePart = task.dueDate ? ` [due:: ${task.dueDate}]` : "";
+  const metaPart = task.metadata ? ` ${task.metadata}` : "";
+  return `${indent}- [${marker}] ${syncTag} ${task.title}${duePart}${metaPart} <!-- caldav-uid:${uid} -->`;
 }
 
 /**
@@ -104,8 +94,9 @@ export function buildLineWithCompletion(
   const indent = task.raw.match(/^(\s*)/)?.[1] ?? "";
   const uidPart = uid ? ` <!-- caldav-uid:${uid} -->` : task.uid ? ` <!-- caldav-uid:${task.uid} -->` : "";
   const resolvedDue = dueDate !== undefined ? dueDate : task.dueDate;
-  const duePart = resolvedDue ? ` 📅 ${resolvedDue}` : "";
-  return `${indent}- [${marker}] ${task.title}${duePart} ${syncTag}${uidPart}`;
+  const duePart = resolvedDue ? ` [due:: ${resolvedDue}]` : "";
+  const metaPart = task.metadata ? ` ${task.metadata}` : "";
+  return `${indent}- [${marker}] ${syncTag} ${task.title}${duePart}${metaPart}${uidPart}`;
 }
 
 /**
