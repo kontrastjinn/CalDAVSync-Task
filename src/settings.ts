@@ -49,9 +49,7 @@ export function normalizeSettings(data: unknown): CalDAVSyncSettings {
           username: calendar.username ?? legacyUsername,
           password: calendar.password ?? legacyPassword,
           serverUrl: calendar.serverUrl ?? "",
-          syncTag: (calendar.syncTag ?? "#caldav").startsWith("#")
-            ? (calendar.syncTag ?? "#caldav")
-            : `#${calendar.syncTag ?? "caldav"}`,
+          syncTag: normalizeSyncTag(calendar.syncTag ?? "#caldav"),
         }))
     : [];
 
@@ -62,9 +60,7 @@ export function normalizeSettings(data: unknown): CalDAVSyncSettings {
       username: legacyUsername,
       password: legacyPassword,
       serverUrl: loaded.serverUrl,
-      syncTag: (loaded.syncTag ?? "#caldav").startsWith("#")
-        ? (loaded.syncTag ?? "#caldav")
-        : `#${loaded.syncTag ?? "caldav"}`,
+      syncTag: normalizeSyncTag(loaded.syncTag ?? "#caldav"),
     });
   }
 
@@ -74,7 +70,7 @@ export function normalizeSettings(data: unknown): CalDAVSyncSettings {
 }
 
 function normalizeSyncTag(value: string): string {
-  return value.startsWith("#") ? value : `#${value}`;
+  return value.trim();
 }
 
 function findDuplicateSyncTags(calendars: CalDAVCalendarSettings[]): string[] {
@@ -112,13 +108,13 @@ export class CalDAVSyncSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName("Calendars").setHeading();
     containerEl.createEl("p", {
-      text: "Each calendar has its own URL, credentials, and sync tag. Tasks are synced to the calendar whose tag appears on the task line.",
+      text: "Each calendar has its own URL, credentials, and marker. Tasks are synced to the calendar whose marker appears on the task line.",
     });
 
     const duplicateTags = findDuplicateSyncTags(this.plugin.settings.calendars);
     if (duplicateTags.length > 0) {
       containerEl.createEl("p", {
-        text: `Duplicate sync tags detected: ${duplicateTags.join(", ")}. Only the first calendar for each tag will be used until this is fixed.`,
+        text: `Duplicate markers detected: ${duplicateTags.join(", ")}. Only the first calendar for each marker will be used until this is fixed.`,
         cls: "caldav-sync-warning",
       });
     }
@@ -181,11 +177,11 @@ export class CalDAVSyncSettingTab extends PluginSettingTab {
         });
 
       new Setting(containerEl)
-        .setName("Tag")
-        .setDesc("Tasks with this tag are synced to this calendar")
+        .setName("Marker")
+        .setDesc("Tasks with this marker are synced to this calendar")
         .addText((text) =>
           text
-            .setPlaceholder("#caldav")
+            .setPlaceholder("⸕")
             .setValue(calendar.syncTag)
             .onChange(async (value) => {
               const normalizedTag = normalizeSyncTag(value);
@@ -196,7 +192,7 @@ export class CalDAVSyncSettingTab extends PluginSettingTab {
               if (duplicate) {
                 text.inputEl.value = calendar.syncTag;
                 new Notice(
-                  `Sync tag "${normalizedTag}" is already used by "${duplicate.name || "another calendar"}". Tags must be unique.`,
+                  `Marker "${normalizedTag}" is already used by "${duplicate.name || "another calendar"}". Markers must be unique.`,
                   6000
                 );
                 return;
@@ -241,7 +237,7 @@ export class CalDAVSyncSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Add calendar")
-      .setDesc("Create another tag-to-calendar mapping")
+      .setDesc("Create another marker-to-calendar mapping")
       .addButton((btn) =>
         btn.setButtonText("Add calendar").onClick(async () => {
           this.plugin.settings.calendars.push(createCalendarSettings());
